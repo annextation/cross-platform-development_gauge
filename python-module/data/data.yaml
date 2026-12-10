@@ -1,0 +1,13 @@
+train: ../train/images
+val: ../valid/images
+test: ../test/images
+
+nc: 5
+names: ['Center', 'Gauge', 'Head', 'Needle', 'Tail']
+
+roboflow:
+  workspace: alexey-pa2hn
+  project: pressure-gauge-reading-gr71u
+  version: 1
+  license: CC BY 4.0
+  url: https://universe.roboflow.com/alexey-pa2hn/pressure-gauge-reading-gr71u/dataset/1

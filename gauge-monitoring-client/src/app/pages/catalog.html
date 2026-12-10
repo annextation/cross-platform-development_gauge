@@ -1,0 +1,579 @@
+<div class="page-head">
+  <div>
+    <span class="eyebrow">
+      РЕЕСТР /
+      {{ kind() === 'gauges' ? 'ПРИБОРЫ' : kind() === 'sessions' ? 'НАБЛЮДЕНИЯ' : 'РЕЗУЛЬТАТЫ' }}
+    </span>
+    <h1>{{ title() }}</h1>
+    <p>{{ subtitle() }}</p>
+  </div>
+  @if (auth.isAdmin()) {
+    <button class="button" (click)="openCreate()" [disabled]="loading() || busy()">
+      ＋
+      {{
+        kind() === 'gauges'
+          ? 'Добавить манометр'
+          : kind() === 'sessions'
+            ? 'Открыть сеанс'
+            : 'Добавить измерение'
+      }}
+    </button>
+  }
+</div>
+@if (error()) {
+  <div class="error" role="alert">
+    {{ error() }}
+    <button class="button small ghost" (click)="load()">Повторить</button>
+  </div>
+}
+@if (success()) {
+  <div class="success" role="status">{{ success() }}</div>
+}
+@if (!auth.isAdmin()) {
+  <p class="notice">
+    Режим просмотра. Для добавления и изменения данных
+    <a routerLink="/login">войдите как администратор</a>
+    .
+  </p>
+}
+<div class="toolbar">
+  <input
+    type="search"
+    aria-label="Поиск"
+    placeholder="Поиск по названию или номеру…"
+    [ngModel]="search()"
+    (ngModelChange)="search.set($event)"
+  />
+  @if (kind() === 'measurements') {
+    <select
+      aria-label="Сеанс измерений"
+      [ngModel]="selectedSession()"
+      (ngModelChange)="changeSession($event)"
+    >
+      <option [ngValue]="0" disabled>Выберите сеанс</option>
+      @for (s of sessions(); track s.id) {
+        <option [ngValue]="s.id">#{{ s.id }} · {{ gaugeName(s.gaugeId) }}</option>
+      }
+    </select>
+  }
+  @if (kind() !== 'gauges') {
+    <select aria-label="Фильтр состояния" [ngModel]="status()" (ngModelChange)="status.set($event)">
+      <option value="all">Все состояния</option>
+      @if (kind() === 'sessions') {
+        <option>Открыт</option>
+        <option>Завершён</option>
+      } @else {
+        <option>В норме</option>
+        <option>Вне нормы</option>
+      }
+    </select>
+  }
+  <select aria-label="Сортировка" [ngModel]="sort()" (ngModelChange)="sort.set($event)">
+    <option value="id">По номеру</option>
+    <option value="title">По названию</option>
+    <option value="first">
+      {{
+        kind() === 'gauges'
+          ? 'По началу шкалы'
+          : kind() === 'sessions'
+            ? 'По интервалу'
+            : 'По давлению'
+      }}
+    </option>
+    @if (kind() !== 'gauges') {
+      <option value="time">По времени</option>
+    }
+  </select>
+  <button
+    class="button ghost"
+    (click)="descending.update(invert)"
+    [attr.aria-label]="descending() ? 'По возрастанию' : 'По убыванию'"
+  >
+    {{ descending() ? '↓' : '↑' }}
+  </button>
+  <div class="segmented" aria-label="Вид списка">
+    <button
+      [class.selected]="view() === 'table'"
+      [attr.aria-pressed]="view() === 'table'"
+      (click)="view.set('table')"
+    >
+      Таблица
+    </button>
+    <button
+      [class.selected]="view() === 'cards'"
+      [attr.aria-pressed]="view() === 'cards'"
+      (click)="view.set('cards')"
+    >
+      Карточки
+    </button>
+  </div>
+</div>
+@if (loading()) {
+  <div class="loading" role="status">
+    <span class="spinner"></span>
+    Загружаем данные…
+  </div>
+} @else if (!rows().length) {
+  <section class="empty">
+    <div class="empty-icon">▤</div>
+    <h2>{{ search() || status() !== 'all' ? 'Ничего не найдено' : 'Здесь пока нет записей' }}</h2>
+    <p>
+      {{
+        search()
+          ? 'Попробуйте другой запрос или сбросьте фильтры.'
+          : 'Добавьте данные или выберите другой сеанс.'
+      }}
+    </p>
+    <button class="button ghost" (click)="search.set(''); status.set('all'); load()">
+      Обновить список
+    </button>
+  </section>
+} @else {
+  <p class="result-count">Записей: {{ rows().length }}</p>
+  @if (view() === 'table') {
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th><button (click)="order('id')">№ ↕</button></th>
+            <th>
+              <button (click)="order('title')">
+                {{ kind() === 'gauges' ? 'Манометр' : 'Запись / прибор' }} ↕
+              </button>
+            </th>
+            <th>
+              <button (click)="order('first')">
+                {{
+                  kind() === 'gauges'
+                    ? 'Шкала, МПа'
+                    : kind() === 'sessions'
+                      ? 'Интервал'
+                      : 'Давление, МПа'
+                }}
+                ↕
+              </button>
+            </th>
+            <th>
+              {{
+                kind() === 'gauges'
+                  ? 'Рабочий диапазон'
+                  : kind() === 'sessions'
+                    ? 'Начало'
+                    : 'Уверенность'
+              }}
+            </th>
+            @if (kind() !== 'gauges') {
+              <th>Состояние</th>
+            }
+            <th>Действия</th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (row of rows(); track row.id) {
+            <tr>
+              <td class="muted">{{ row.id }}</td>
+              <td>
+                <button class="link-button" (click)="inspect(row)" [disabled]="busy()">
+                  {{ row.title }}
+                </button>
+                @if (kind() !== 'gauges') {
+                  <div class="muted">{{ row.subtitle }}</div>
+                }
+              </td>
+              <td>
+                {{ row.first | number: '1.0-3' }}{{ kind() === 'sessions' ? ' с' : '' }}
+                @if (kind() === 'gauges') {
+                  — {{ row.second | number: '1.0-3' }}
+                }
+              </td>
+              <td>
+                @if (kind() === 'gauges') {
+                  {{ asGauge(row).allowedMin }} — {{ asGauge(row).allowedMax }}
+                } @else if (kind() === 'sessions') {
+                  {{ row.time | date: 'dd.MM.yyyy HH:mm' }}
+                } @else {
+                  {{ row.second * 100 | number: '1.0-1' }} %
+                }
+              </td>
+              @if (kind() !== 'gauges') {
+                <td>
+                  <span
+                    class="tag"
+                    [class.closed]="row.status === 'Завершён'"
+                    [class.warn]="row.status === 'Вне нормы'"
+                  >
+                    {{ row.status }}
+                  </span>
+                </td>
+              }
+              <td>
+                <div class="actions">
+                  @if (kind() === 'sessions') {
+                    <a
+                      class="button ghost small"
+                      routerLink="/measurements"
+                      [queryParams]="{ session: row.id }"
+                    >
+                      Измерения
+                    </a>
+                  }
+                  @if (auth.isAdmin()) {
+                    @if (kind() === 'sessions') {
+                      @if (row.status === 'Открыт') {
+                        <button
+                          class="button small ghost"
+                          [disabled]="busy()"
+                          (click)="pendingComplete.set(row)"
+                        >
+                          Завершить
+                        </button>
+                      }
+                    } @else {
+                      <button
+                        class="button small ghost"
+                        [disabled]="busy()"
+                        (click)="openEdit(row)"
+                      >
+                        Изменить
+                      </button>
+                    }
+                    <button
+                      class="button small danger"
+                      [disabled]="busy()"
+                      (click)="pendingDelete.set(row)"
+                      [attr.aria-label]="'Удалить ' + row.title"
+                    >
+                      Удалить
+                    </button>
+                  } @else {
+                    <button class="button small ghost" (click)="inspect(row)" [disabled]="busy()">
+                      Подробнее
+                    </button>
+                  }
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+  } @else {
+    <div class="cards">
+      @for (row of rows(); track row.id) {
+        <article class="record-card">
+          <span class="tag" [class.warn]="row.status === 'Вне нормы'">
+            {{ row.status }} · #{{ row.id }}
+          </span>
+          <h3>
+            <button class="link-button" (click)="inspect(row)">{{ row.title }}</button>
+          </h3>
+          <span class="muted">{{ row.subtitle }}</span>
+          <strong>
+            {{ row.first | number: '1.0-3' }} {{ kind() === 'sessions' ? 'с' : 'МПа' }}
+            @if (kind() === 'gauges') {
+              — {{ row.second }} МПа
+            }
+          </strong>
+          @if (kind() === 'gauges') {
+            <span>
+              Рабочий диапазон: {{ asGauge(row).allowedMin }}–{{ asGauge(row).allowedMax }}
+            </span>
+          } @else {
+            <span class="muted">{{ row.time | date: 'dd.MM.yyyy HH:mm:ss' }}</span>
+          }
+          <div class="actions">
+            @if (kind() === 'sessions') {
+              <a
+                class="button small ghost"
+                routerLink="/measurements"
+                [queryParams]="{ session: row.id }"
+              >
+                Измерения
+              </a>
+            }
+            @if (auth.isAdmin()) {
+              @if (kind() === 'sessions') {
+                @if (row.status === 'Открыт') {
+                  <button class="button small ghost" (click)="pendingComplete.set(row)">
+                    Завершить
+                  </button>
+                }
+              } @else {
+                <button class="button small ghost" (click)="openEdit(row)">Изменить</button>
+              }
+              <button class="button small danger" (click)="pendingDelete.set(row)">Удалить</button>
+            }
+          </div>
+        </article>
+      }
+    </div>
+  }
+}
+@if (modal()) {
+  <div class="overlay">
+    <section
+      class="dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="form-title"
+      (keydown.escape)="!busy() && modal.set(false)"
+    >
+      <div class="dialog-head">
+        <h2 id="form-title">
+          {{
+            editing()
+              ? 'Изменить данные'
+              : kind() === 'gauges'
+                ? 'Новый манометр'
+                : kind() === 'sessions'
+                  ? 'Новый сеанс'
+                  : 'Новое измерение'
+          }}
+        </h2>
+        <button aria-label="Закрыть" [disabled]="busy()" (click)="modal.set(false)">×</button>
+      </div>
+      @if (formError()) {
+        <div class="error" role="alert">{{ formError() }}</div>
+      }
+      <form #form="ngForm" (ngSubmit)="save(form.valid ?? false)">
+        <div class="form-grid">
+          @if (kind() === 'gauges') {
+            <label class="wide">
+              Название
+              <input
+                name="name"
+                [(ngModel)]="draft.name"
+                required
+                maxlength="120"
+                [disabled]="!!editing()"
+              />
+            </label>
+            <label>
+              Начало шкалы, МПа
+              <input
+                type="number"
+                step="any"
+                name="scaleMin"
+                [(ngModel)]="draft.scaleMin"
+                required
+                [disabled]="!!editing()"
+              />
+            </label>
+            <label>
+              Конец шкалы, МПа
+              <input
+                type="number"
+                step="any"
+                name="scaleMax"
+                [(ngModel)]="draft.scaleMax"
+                required
+                [disabled]="!!editing()"
+              />
+            </label>
+            <label>
+              Допустимый минимум
+              <input
+                type="number"
+                step="any"
+                name="allowedMin"
+                [(ngModel)]="draft.allowedMin"
+                required
+              />
+            </label>
+            <label>
+              Допустимый максимум
+              <input
+                type="number"
+                step="any"
+                name="allowedMax"
+                [(ngModel)]="draft.allowedMax"
+                required
+              />
+            </label>
+            @if (editing()) {
+              <p class="muted wide">У существующего прибора редактируется рабочий диапазон.</p>
+            }
+          }
+          @if (kind() === 'sessions') {
+            <label class="wide">
+              Манометр
+              <select name="gaugeId" [(ngModel)]="draft.gaugeId" required>
+                <option [ngValue]="0" disabled>Выберите прибор</option>
+                @for (g of gauges(); track g.id) {
+                  <option [ngValue]="g.id">{{ g.name }} · #{{ g.id }}</option>
+                }
+              </select>
+            </label>
+            <label class="wide">
+              Интервал измерений, секунд
+              <input
+                name="interval"
+                type="number"
+                step="any"
+                min="0.001"
+                [(ngModel)]="draft.measurementIntervalSeconds"
+                required
+              />
+            </label>
+            <p class="muted wide">
+              Сеанс начнётся после сохранения. Интервал хранится для Python-модуля; автоматический
+              опрос камеры этим действием не запускается.
+            </p>
+          }
+          @if (kind() === 'measurements') {
+            @if (!editing()) {
+              <label class="wide">
+                Сеанс
+                <select name="sessionId" [(ngModel)]="draft.sessionId" required>
+                  <option [ngValue]="0" disabled>Выберите сеанс</option>
+                  @for (s of sessions(); track s.id) {
+                    <option [ngValue]="s.id">#{{ s.id }} · {{ gaugeName(s.gaugeId) }}</option>
+                  }
+                </select>
+              </label>
+              <label class="wide">
+                Время измерения (местное)
+                <input
+                  name="measuredAt"
+                  type="datetime-local"
+                  step="1"
+                  [(ngModel)]="draft.measuredAt"
+                  required
+                />
+              </label>
+            }
+            <label>
+              Давление, МПа
+              <input
+                name="pressure"
+                type="number"
+                step="any"
+                [(ngModel)]="draft.pressure"
+                required
+              />
+            </label>
+            <label>
+              Уверенность от 0 до 1
+              <input
+                name="confidence"
+                type="number"
+                step="any"
+                min="0"
+                max="1"
+                [(ngModel)]="draft.confidence"
+                required
+              />
+            </label>
+          }
+        </div>
+        @if (form.invalid && form.submitted) {
+          <p class="field-error">Заполните обязательные поля корректными значениями.</p>
+        }
+        <div class="form-actions">
+          <button type="button" class="button ghost" [disabled]="busy()" (click)="modal.set(false)">
+            Отмена
+          </button>
+          <button class="button" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Сохраняем…' : 'Сохранить' }}
+          </button>
+        </div>
+      </form>
+    </section>
+  </div>
+}
+@if (detail(); as row) {
+  <div class="overlay">
+    <section class="dialog" role="dialog" aria-modal="true" aria-label="Подробности записи">
+      <div class="dialog-head">
+        <h2>{{ row.title }}</h2>
+        <button aria-label="Закрыть" (click)="detail.set(null)">×</button>
+      </div>
+      <dl class="detail-list">
+        <div>
+          <dt>Идентификатор</dt>
+          <dd>{{ row.raw.id }}</dd>
+        </div>
+        @if (kind() === 'gauges') {
+          <div>
+            <dt>Название</dt>
+            <dd>{{ asGauge(row).name }}</dd>
+          </div>
+          <div>
+            <dt>Шкала, МПа</dt>
+            <dd>{{ asGauge(row).scaleMin }}–{{ asGauge(row).scaleMax }}</dd>
+          </div>
+          <div>
+            <dt>Рабочий диапазон</dt>
+            <dd>{{ asGauge(row).allowedMin }}–{{ asGauge(row).allowedMax }}</dd>
+          </div>
+        } @else if (kind() === 'sessions') {
+          <div>
+            <dt>Манометр</dt>
+            <dd>{{ gaugeName(asSession(row).gaugeId) }}</dd>
+          </div>
+          <div>
+            <dt>Интервал</dt>
+            <dd>{{ asSession(row).measurementIntervalSeconds }} с</dd>
+          </div>
+          <div>
+            <dt>Начало</dt>
+            <dd>{{ asSession(row).startedAt | date: 'dd.MM.yyyy HH:mm:ss' }}</dd>
+          </div>
+          <div>
+            <dt>Окончание</dt>
+            <dd>
+              {{
+                asSession(row).endedAt
+                  ? (asSession(row).endedAt | date: 'dd.MM.yyyy HH:mm:ss')
+                  : 'Сеанс открыт'
+              }}
+            </dd>
+          </div>
+        } @else {
+          <div>
+            <dt>Давление</dt>
+            <dd>{{ asMeasurement(row).pressure }} МПа</dd>
+          </div>
+          <div>
+            <dt>Уверенность</dt>
+            <dd>{{ asMeasurement(row).confidence * 100 | number: '1.0-1' }} %</dd>
+          </div>
+          <div>
+            <dt>Время</dt>
+            <dd>{{ asMeasurement(row).measuredAt | date: 'dd.MM.yyyy HH:mm:ss' }}</dd>
+          </div>
+        }
+      </dl>
+    </section>
+  </div>
+}
+@if (pendingDelete(); as row) {
+  <div class="overlay">
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title">
+      <h2 id="delete-title">Удалить «{{ row.title }}»?</h2>
+      <p>Действие необратимо. Запись со связанными сеансами или измерениями удалить нельзя.</p>
+      <div class="form-actions">
+        <button class="button ghost" [disabled]="busy()" (click)="pendingDelete.set(null)">
+          Отмена
+        </button>
+        <button class="button danger" [disabled]="busy()" (click)="confirmDelete()">
+          {{ busy() ? 'Удаляем…' : 'Удалить' }}
+        </button>
+      </div>
+    </section>
+  </div>
+}
+@if (pendingComplete(); as row) {
+  <div class="overlay">
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="complete-title">
+      <h2 id="complete-title">Завершить сеанс #{{ row.id }}?</h2>
+      <p>Время окончания будет зафиксировано. Повторно открыть этот сеанс нельзя.</p>
+      <div class="form-actions">
+        <button class="button ghost" [disabled]="busy()" (click)="pendingComplete.set(null)">
+          Отмена
+        </button>
+        <button class="button" [disabled]="busy()" (click)="confirmComplete()">Завершить</button>
+      </div>
+    </section>
+  </div>
+}
